@@ -1,0 +1,90 @@
+{
+  "order": {
+    "entity_id": 3187,
+    "increment_id": "000003187",
+    "state": "processing",
+    "status": "processing",
+    "created_at": "2026-11-21 14:05:33",
+    "updated_at": "2026-11-21 14:05:35",
+    "store_id": 1,
+    "order_currency_code": "USD",
+    "base_currency_code": "USD",
+    "customer_email": "sam.rivera@example.com",
+    "customer_firstname": "Sam",
+    "customer_lastname": "Rivera",
+    "customer_is_guest": 0,
+    "subtotal": 189.5,
+    "shipping_amount": 15,
+    "tax_amount": 0,
+    "grand_total": 204.5,
+    "items": [
+      {
+        "item_id": 9101,
+        "order_id": 3187,
+        "sku": "JKT-SHELL-L-BLU",
+        "name": "Shell Jacket",
+        "product_type": "configurable",
+        "qty_ordered": 1,
+        "price": 149.5,
+        "row_total": 149.5,
+        "parent_item_id": null
+      },
+      {
+        "item_id": 9102,
+        "order_id": 3187,
+        "sku": "JKT-SHELL-L-BLU",
+        "name": "Shell Jacket - L - Blue",
+        "product_type": "simple",
+        "qty_ordered": 1,
+        "price": 0,
+        "row_total": 0,
+        "parent_item_id": 9101
+      },
+      {
+        "item_id": 9103,
+        "order_id": 3187,
+        "sku": "CAP-WOOL-OS",
+        "name": "Wool Cap",
+        "product_type": "simple",
+        "qty_ordered": 2.0,
+        "price": 20,
+        "row_total": 40,
+        "parent_item_id": null
+      }
+    ],
+    "billing_address": {
+      "address_type": "billing",
+      "firstname": "Sam",
+      "lastname": "Rivera",
+      "street": ["742 Sample Avenue", "Apt 12B"],
+      "city": "Riverton",
+      "region": "Wyoming",
+      "region_code": "WY",
+      "postcode": "82501",
+      "country_id": "US",
+      "email": "sam.rivera@example.com"
+    },
+    "extension_attributes": {
+      "shipping_assignments": [
+        {
+          "shipping": {
+            "method": "flatrate_flatrate",
+            "address": {
+              "address_type": "shipping",
+              "firstname": "Sam",
+              "lastname": "Rivera",
+              "street": ["742 Sample Avenue", "Apt 12B"],
+              "city": "Riverton",
+              "region": "Wyoming",
+              "region_code": "WY",
+              "postcode": "82501",
+              "country_id": "US",
+              "email": "sam.rivera@example.com"
+            }
+          },
+          "items": []
+        }
+      ]
+    }
+  }
+}

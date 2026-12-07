@@ -1,0 +1,32 @@
+# Copy to samconfig.toml (gitignored) and adjust, or let `sam deploy --guided`
+# generate one for you. Nothing in this file is secret: credentials live in
+# AWS Secrets Manager and are set after the first deploy.
+version = 0.1
+
+[default.global.parameters]
+stack_name = "ecommerce-erp-sync-dev"
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.deploy.parameters]
+region = "us-east-1"
+resolve_s3 = true
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+parameter_overrides = [
+    "Stage=dev",
+    "TenantId=demo",
+    "MaxReceiveCount=5",
+    "WorkerConcurrency=5",
+    "AlarmEmail=ops@example.com",
+]
+
+[prod.deploy.parameters]
+stack_name = "ecommerce-erp-sync-prod"
+region = "us-east-1"
+resolve_s3 = true
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+parameter_overrides = ["Stage=prod", "TenantId=demo", "AlarmEmail=ops@example.com"]

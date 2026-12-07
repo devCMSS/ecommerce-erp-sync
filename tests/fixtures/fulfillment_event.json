@@ -1,0 +1,14 @@
+{
+  "externalId": "SHOP-shopify-5820193847123",
+  "internalId": "48213",
+  "fulfillmentId": "IF-20931",
+  "shippedAt": "2026-11-23T16:20:00Z",
+  "notifyCustomer": true,
+  "tracking": [
+    {
+      "number": "1Z999AA10123456784",
+      "carrier": "UPS",
+      "url": "https://tracking.example.com/1Z999AA10123456784"
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Fictional legacy order-entry service used to exercise the SOAP adapter.
+  SOAP 1.1, document/literal, WS-Security UsernameToken in the header.
+-->
+<wsdl:definitions
+    xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+    xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+    xmlns:tns="urn:example:legacy-orders:v1"
+    targetNamespace="urn:example:legacy-orders:v1"
+    name="LegacyOrderService">
+
+  <wsdl:types>
+    <xsd:schema targetNamespace="urn:example:legacy-orders:v1" elementFormDefault="qualified">
+
+      <xsd:simpleType name="Money">
+        <xsd:restriction base="xsd:decimal">
+          <xsd:fractionDigits value="2"/>
+          <xsd:minInclusive value="0"/>
+        </xsd:restriction>
+      </xsd:simpleType>
+
+      <xsd:complexType name="Customer">
+        <xsd:sequence>
+          <xsd:element name="Email" type="xsd:string"/>
+          <xsd:element name="FirstName" type="xsd:string"/>
+          <xsd:element name="LastName" type="xsd:string"/>
+        </xsd:sequence>
+      </xsd:complexType>
+
+      <xsd:complexType name="Address">
+        <xsd:sequence>
+          <xsd:element name="Name" type="xsd:string"/>
+          <xsd:element name="Line1" type="xsd:string"/>
+          <xsd:element name="Line2" type="xsd:string"/>
+          <xsd:element name="City" type="xsd:string"/>
+          <xsd:element name="State" type="xsd:string"/>
+          <xsd:element name="Zip" type="xsd:string"/>
+          <xsd:element name="Country">
+            <xsd:simpleType>
+              <xsd:restriction base="xsd:string">
+                <xsd:length value="2"/>
+              </xsd:restriction>
+            </xsd:simpleType>
+          </xsd:element>
+        </xsd:sequence>
+      </xsd:complexType>
+
+      <xsd:complexType name="Line">
+        <xsd:sequence>
+          <xsd:element name="Sku" type="xsd:string"/>
+          <xsd:element name="Quantity" type="xsd:positiveInteger"/>
+          <xsd:element name="UnitPrice" type="tns:Money"/>
+        </xsd:sequence>
+      </xsd:complexType>
+
+      <xsd:element name="SubmitOrderRequest">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="ExternalId" type="xsd:string"/>
+            <xsd:element name="OrderDate" type="xsd:date"/>
+            <xsd:element name="Currency">
+              <xsd:simpleType>
+                <xsd:restriction base="xsd:string">
+                  <xsd:pattern value="[A-Z]{3}"/>
+                </xsd:restriction>
+              </xsd:simpleType>
+            </xsd:element>
+            <xsd:element name="Source">
+              <xsd:simpleType>
+                <xsd:restriction base="xsd:string">
+                  <xsd:enumeration value="shopify"/>
+                  <xsd:enumeration value="magento"/>
+                </xsd:restriction>
+              </xsd:simpleType>
+            </xsd:element>
+            <xsd:element name="Customer" type="tns:Customer"/>
+            <xsd:element name="ShipTo" type="tns:Address"/>
+            <xsd:element name="Lines">
+              <xsd:complexType>
+                <xsd:sequence>
+                  <xsd:element name="Line" type="tns:Line" maxOccurs="unbounded"/>
+                </xsd:sequence>
+              </xsd:complexType>
+            </xsd:element>
+            <xsd:element name="ShippingCost" type="tns:Money"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+
+      <xsd:element name="SubmitOrderResponse">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="Result">
+              <xsd:simpleType>
+                <xsd:restriction base="xsd:string">
+                  <xsd:enumeration value="Created"/>
+                  <xsd:enumeration value="Duplicate"/>
+                </xsd:restriction>
+              </xsd:simpleType>
+            </xsd:element>
+            <xsd:element name="OrderId" type="xsd:string"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+
+    </xsd:schema>
+  </wsdl:types>
+
+  <wsdl:message name="SubmitOrderInput">
+    <wsdl:part name="parameters" element="tns:SubmitOrderRequest"/>
+  </wsdl:message>
+  <wsdl:message name="SubmitOrderOutput">
+    <wsdl:part name="parameters" element="tns:SubmitOrderResponse"/>
+  </wsdl:message>
+
+  <wsdl:portType name="LegacyOrderPortType">
+    <wsdl:operation name="SubmitOrder">
+      <wsdl:input message="tns:SubmitOrderInput"/>
+      <wsdl:output message="tns:SubmitOrderOutput"/>
+    </wsdl:operation>
+  </wsdl:portType>
+
+  <wsdl:binding name="LegacyOrderBinding" type="tns:LegacyOrderPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="SubmitOrder">
+      <soap:operation soapAction="urn:example:legacy-orders:v1/SubmitOrder"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+
+  <wsdl:service name="LegacyOrderService">
+    <wsdl:port name="LegacyOrderPort" binding="tns:LegacyOrderBinding">
+      <soap:address location="https://legacy-erp.example.com/soap/orders"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

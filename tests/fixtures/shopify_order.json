@@ -1,0 +1,96 @@
+{
+  "id": 5820193847123,
+  "admin_graphql_api_id": "gid://shopify/Order/5820193847123",
+  "name": "#1042",
+  "order_number": 1042,
+  "email": "Jane.Doe@example.com",
+  "created_at": "2026-11-20T21:47:12-05:00",
+  "updated_at": "2026-11-20T21:47:14-05:00",
+  "processed_at": "2026-11-20T21:47:12-05:00",
+  "currency": "USD",
+  "presentment_currency": "USD",
+  "financial_status": "paid",
+  "fulfillment_status": null,
+  "subtotal_price": "104.97",
+  "total_tax": "8.66",
+  "total_price": "122.62",
+  "total_discounts": "0.00",
+  "test": false,
+  "tags": "",
+  "customer": {
+    "id": 7012345678901,
+    "email": "jane.doe@example.com",
+    "first_name": "Jane",
+    "last_name": "Doe",
+    "verified_email": true
+  },
+  "billing_address": {
+    "first_name": "Jane",
+    "last_name": "Doe",
+    "address1": "100 Example Street",
+    "address2": "Suite 4",
+    "city": "Springfield",
+    "province": "Oregon",
+    "province_code": "OR",
+    "zip": "97477",
+    "country": "United States",
+    "country_code": "US",
+    "phone": null
+  },
+  "shipping_address": {
+    "first_name": "Jane",
+    "last_name": "Doe",
+    "name": "Jane Doe",
+    "address1": "100 Example Street",
+    "address2": "Suite 4",
+    "city": "Springfield",
+    "province": "Oregon",
+    "province_code": "OR",
+    "zip": "97477",
+    "country": "United States",
+    "country_code": "US",
+    "phone": null
+  },
+  "line_items": [
+    {
+      "id": 14455667788001,
+      "variant_id": 44556677880011,
+      "product_id": 8899001122334,
+      "title": "Trail Runner Sock",
+      "variant_title": "M / Charcoal",
+      "sku": "SOCK-TRL-M-CHR",
+      "quantity": 3,
+      "price": "12.99",
+      "total_discount": "0.00",
+      "fulfillable_quantity": 3,
+      "requires_shipping": true,
+      "taxable": true
+    },
+    {
+      "id": 14455667788002,
+      "variant_id": 44556677880022,
+      "product_id": 8899001122335,
+      "title": "Insulated Bottle 750 ml",
+      "variant_title": "Sage",
+      "sku": "BTL-750-SAGE",
+      "quantity": 1,
+      "price": "66.00",
+      "total_discount": "0.00",
+      "fulfillable_quantity": 1,
+      "requires_shipping": true,
+      "taxable": true
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 4433221100,
+      "title": "Standard Shipping",
+      "code": "STANDARD",
+      "price": "8.99"
+    }
+  ],
+  "total_shipping_price_set": {
+    "shop_money": { "amount": "8.99", "currency_code": "USD" },
+    "presentment_money": { "amount": "8.99", "currency_code": "USD" }
+  }
+}

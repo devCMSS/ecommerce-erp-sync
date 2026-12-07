@@ -1,0 +1,337 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  ecommerce-erp-sync - Shopify / Magento 2 order webhooks into a NetSuite-style ERP
+  (RESTlet with OAuth 1.0a TBA, or a legacy SOAP endpoint), with fulfillments pushed back.
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+  TenantId:
+    Type: String
+    Default: demo
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{0,31}$"
+    Description: First tenant to bootstrap secrets for. Add more tenants by creating secrets with the same naming scheme.
+  MaxReceiveCount:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    MaxValue: 20
+    Description: Deliveries before SQS moves a failing order to the dead-letter queue.
+  WorkerConcurrency:
+    Type: Number
+    Default: 5
+    MinValue: 2
+    MaxValue: 50
+    Description: Max concurrent worker invocations. Keep below the NetSuite account concurrency limit.
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Optional e-mail subscribed to the alarm topic (leave empty to skip).
+
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    CodeUri: src/
+    MemorySize: 256
+    Timeout: 10
+    Environment:
+      Variables:
+        POWERTOOLS_SERVICE_NAME: ecommerce-erp-sync
+        POWERTOOLS_LOG_LEVEL: INFO
+        SECRET_PREFIX: !Sub ecommerce-erp-sync/${Stage}
+        IDEMPOTENCY_TABLE: !Ref IdempotencyTable
+        STATE_TABLE: !Ref SyncStateTable
+        ORDER_QUEUE_URL: !Ref OrderQueue
+        DLQ_URL: !Ref OrderDeadLetterQueue
+        MAX_RECEIVE_COUNT: !Ref MaxReceiveCount
+
+Resources:
+  # ------------------------------------------------------------------ API
+
+  SyncApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 100
+        ThrottlingRateLimit: 50
+
+  # ------------------------------------------------------------------ Queues
+
+  OrderQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      # At least 6x the worker timeout, as AWS recommends for SQS event sources.
+      VisibilityTimeout: 540
+      MessageRetentionPeriod: 345600 # 4 days
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt OrderDeadLetterQueue.Arn
+        maxReceiveCount: !Ref MaxReceiveCount
+
+  OrderDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600 # 14 days, the SQS maximum
+      SqsManagedSseEnabled: true
+
+  # ------------------------------------------------------------------ Tables
+
+  IdempotencyTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  SyncStateTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  # ------------------------------------------------------------------ Secrets (bootstrap tenant)
+  # Values are placeholders or random; operators set the real ones after deploy
+  # (aws secretsmanager put-secret-value). Nothing secret lives in code or env vars.
+
+  TenantWebhookSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub ecommerce-erp-sync/${Stage}/${TenantId}/webhook
+      Description: HMAC shared secrets for storefront webhooks and ERP callbacks.
+      GenerateSecretString:
+        SecretStringTemplate: '{"shopify": "REPLACE_WITH_SHOPIFY_APP_SECRET", "magento": "REPLACE_WITH_MAGENTO_SECRET"}'
+        GenerateStringKey: erp
+        PasswordLength: 48
+        ExcludePunctuation: true
+
+  TenantErpSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub ecommerce-erp-sync/${Stage}/${TenantId}/erp
+      Description: NetSuite TBA credentials and RESTlet URL (or legacy SOAP settings).
+      GenerateSecretString:
+        SecretStringTemplate: >-
+          {"target": "restlet", "account_id": "REPLACE", "restlet_url": "REPLACE",
+          "consumer_key": "REPLACE", "consumer_secret": "REPLACE", "token_id": "REPLACE"}
+        GenerateStringKey: token_secret
+        PasswordLength: 32
+        ExcludePunctuation: true
+
+  TenantStorefrontSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub ecommerce-erp-sync/${Stage}/${TenantId}/storefront
+      Description: Shopify Admin API / Magento integration tokens used to push fulfillments.
+      GenerateSecretString:
+        SecretStringTemplate: '{"shopify": {"shop_domain": "REPLACE.myshopify.com", "api_version": "2025-10"}}'
+        GenerateStringKey: placeholder
+        PasswordLength: 16
+        ExcludePunctuation: true
+
+  # ------------------------------------------------------------------ Functions
+  # Each function gets an inline policy scoped to exactly the resources and
+  # actions it uses. Secrets are scoped by name pattern so new tenants need no
+  # IAM change, but ingest cannot read ERP credentials and the worker cannot
+  # read webhook secrets.
+
+  IngestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Verify, normalize, dedupe and enqueue storefront order webhooks.
+      Handler: handlers.ingest.handler
+      Policies:
+        - Statement:
+            - Sid: Idempotency
+              Effect: Allow
+              Action: [dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:GetItem]
+              Resource: !GetAtt IdempotencyTable.Arn
+            - Sid: Enqueue
+              Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt OrderQueue.Arn
+            - Sid: WebhookSecrets
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:ecommerce-erp-sync/${Stage}/*/webhook-*
+      Events:
+        Webhook:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SyncApi
+            Path: /webhooks/{platform}/{tenant}
+            Method: POST
+
+  WorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Push queued orders to the ERP and record sync state.
+      Handler: handlers.worker.handler
+      Timeout: 90
+      Environment:
+        Variables:
+          HTTP_TIMEOUT_SECONDS: "15"
+      Policies:
+        - Statement:
+            - Sid: SyncState
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt SyncStateTable.Arn
+            - Sid: Backoff
+              Effect: Allow
+              Action: sqs:ChangeMessageVisibility
+              Resource: !GetAtt OrderQueue.Arn
+            - Sid: DeadLetterPermanentFailures
+              Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt OrderDeadLetterQueue.Arn
+            - Sid: ErpSecrets
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:ecommerce-erp-sync/${Stage}/*/erp-*
+      Events:
+        Orders:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt OrderQueue.Arn
+            BatchSize: 5
+            MaximumBatchingWindowInSeconds: 5
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            ScalingConfig:
+              MaximumConcurrency: !Ref WorkerConcurrency
+
+  FulfillmentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Receive signed ERP fulfillment events and create storefront shipments.
+      Handler: handlers.fulfillment.handler
+      Timeout: 25
+      Policies:
+        - Statement:
+            - Sid: SyncState
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt SyncStateTable.Arn
+            - Sid: CallbackAndStorefrontSecrets
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource:
+                - !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:ecommerce-erp-sync/${Stage}/*/webhook-*
+                - !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:ecommerce-erp-sync/${Stage}/*/storefront-*
+      Events:
+        Fulfillment:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SyncApi
+            Path: /erp/{tenant}/fulfillments
+            Method: POST
+
+  # ------------------------------------------------------------------ Logs
+
+  IngestLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${IngestFunction}
+      RetentionInDays: 30
+
+  WorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${WorkerFunction}
+      RetentionInDays: 30
+
+  FulfillmentLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${FulfillmentFunction}
+      RetentionInDays: 30
+
+  # ------------------------------------------------------------------ Alarms
+
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      KmsMasterKeyId: alias/aws/sns
+
+  AlarmEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties:
+      TopicArn: !Ref AlarmTopic
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+
+  DeadLetterQueueDepthAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Orders are in the dead-letter queue. Check sync state, fix the cause, then run `python -m sync.cli replay-dlq`.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt OrderDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
+  OrderQueueAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Oldest queued order is older than 30 minutes (ERP down or worker throttled).
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt OrderQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 1800
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+Outputs:
+  WebhookUrl:
+    Description: Storefront webhook endpoint (replace {platform} with shopify or magento, {tenant} with the tenant id).
+    Value: !Sub https://${SyncApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/webhooks/{platform}/{tenant}
+  FulfillmentCallbackUrl:
+    Description: Endpoint the ERP calls when an order ships.
+    Value: !Sub https://${SyncApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/erp/{tenant}/fulfillments
+  OrderQueueUrl:
+    Value: !Ref OrderQueue
+  DeadLetterQueueUrl:
+    Value: !Ref OrderDeadLetterQueue
+  SyncStateTableName:
+    Value: !Ref SyncStateTable
